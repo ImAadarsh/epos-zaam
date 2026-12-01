@@ -66,10 +66,17 @@ class CheckoutService {
         for (final lt in totals.lines)
           SaleLine(
             variantId: lt.line.product.variantId,
+            variantGroupId: lt.line.variantGroupId,
+            groupCount: lt.line.isGroup ? lt.line.quantity : null,
+            groupUnitQuantity: lt.line.groupUnitQuantity,
             sku: lt.line.product.sku,
-            name: lt.line.product.displayName,
-            quantity: lt.line.quantity,
-            unitPence: lt.line.unitPence,
+            name: lt.line.isGroup
+                ? '${lt.line.product.displayName} (${lt.line.groupName ?? "${lt.line.groupUnitQuantity}-pack"} × ${lt.line.quantity})'
+                : lt.line.product.displayName,
+            quantity: lt.line.totalVariantUnits,
+            unitPence: lt.line.isGroup && lt.line.groupUnitQuantity! > 0
+                ? (lt.line.unitPence / lt.line.groupUnitQuantity!).round()
+                : lt.line.unitPence,
             discountPence: lt.discountPence,
             taxRate: cart.taxRateFor(lt.line),
             taxPence: lt.taxPence,

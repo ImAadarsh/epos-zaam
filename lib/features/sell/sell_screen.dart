@@ -20,7 +20,8 @@ import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/session.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/shift_repository.dart';
-import '../catalog/add_variant_screen.dart';
+import '../catalog/add_product_screen.dart';
+import '../customers/customer_picker.dart';
 import '../register/open_register_card.dart';
 import '../sales/refund_screen.dart';
 import '../shell/app_shell.dart';
@@ -110,7 +111,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
         (remoteMissHint.toLowerCase().contains('warehouse') ||
             remoteMissHint.toLowerCase().contains('stock record'));
     if (warehouseMiss) {
-      showMessage(context, remoteMissHint!, error: true);
+      showMessage(context, remoteMissHint, error: true);
       return;
     }
     final add = await confirm(
@@ -118,9 +119,9 @@ class _SellScreenState extends ConsumerState<SellScreen> {
       title: 'No product for "$code"',
       message: remoteMissHint ??
           'Nothing matches this barcode or code on this till. Add it now with a manager PIN?',
-      confirmLabel: "Add Vt's.",
+      confirmLabel: 'Add Product',
     );
-    if (add && mounted) await openAddVariantScreen(context, ref, initialBarcode: code);
+    if (add && mounted) await openAddProductScreen(context, ref, initialBarcode: code);
   }
 
   /// Exact barcode/SKU match. If several local twins share the code, prefer
@@ -253,9 +254,16 @@ class _SellScreenState extends ConsumerState<SellScreen> {
     });
 
     final register = ref.watch(currentRegisterProvider);
+    final cartCustomer = ref.watch(cartProvider.select((c) => c.customer));
     final appBar = AppBar(
       title: Text(register?.name ?? 'Sell'),
       actions: [
+        if (shift != null)
+          CustomerHeaderButton(
+            customer: cartCustomer,
+            compact: context.isCompact,
+            onChanged: (c) => ref.read(cartProvider.notifier).setCustomer(c),
+          ),
         if (shift != null && context.isCompact)
           IconButton(
             tooltip: 'Scan with camera',
@@ -421,7 +429,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
                           const SizedBox(height: 8),
                           Text(
                             ref.watch(onlineProvider)
-                                ? "Download the organisation catalogue, or use Add Prod. / Add Vt's. (manager) to create one."
+                                ? 'Download the organisation catalogue, or use Add Product (manager) to create one.'
                                 : 'Reconnect, then tap Download products. Sales can still use items already on the device.',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),

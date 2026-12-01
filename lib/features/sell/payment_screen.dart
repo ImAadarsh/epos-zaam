@@ -12,6 +12,7 @@ import '../../core/widgets/keypad.dart';
 import '../../data/models/sale.dart';
 import '../../data/repositories/bootstrap_repository.dart';
 import '../../data/repositories/settings_repository.dart';
+import 'card_tender.dart';
 import 'cart_controller.dart';
 import 'checkout_service.dart';
 import 'sale_complete_screen.dart';
@@ -118,6 +119,17 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       if (!ok) return;
     }
     await _addPayment(SalePayment(method: PaymentMethod.cash, amountPence: applied, tenderedPence: t));
+  }
+
+  /// One tap: the whole remaining amount is paid by card and the sale is submitted.
+  /// No keypad amount, no partial card payment.
+  Future<void> _takeByCard() async {
+    if (_busy) return;
+    final amount = _remaining;
+    if (amount <= 0) return;
+    final payment = await takeCardPaymentInFull(context, ref, amount);
+    if (payment == null || !mounted) return;
+    await _addPayment(payment);
   }
 
   Future<int?> _askTip(int amount) async {
@@ -318,6 +330,21 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (settings.cardEnabled) ...[
+          SizedBox(
+            height: 64,
+            child: FilledButton.icon(
+              onPressed: _busy || remaining == 0 ? null : _takeByCard,
+              icon: const Icon(Icons.credit_card, size: 26),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2F6FED)),
+              label: Text(
+                'Take by card · ${formatPence(remaining)}',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         if (settings.cashEnabled) ...[
           Text('Payment details', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),

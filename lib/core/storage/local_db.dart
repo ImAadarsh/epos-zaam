@@ -19,6 +19,7 @@ class LocalDb {
 
   static final products = stringMapStoreFactory.store('products');
   static final modifierGroups = stringMapStoreFactory.store('modifier_groups');
+  static final variantGroups = stringMapStoreFactory.store('variant_groups');
   static final outbox = stringMapStoreFactory.store('outbox');
   static final sales = stringMapStoreFactory.store('sales');
   static final parked = stringMapStoreFactory.store('parked_sales');

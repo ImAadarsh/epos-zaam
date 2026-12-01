@@ -6,6 +6,7 @@ import '../../core/sync/connectivity.dart';
 import '../../core/utils/app_log.dart';
 import '../../core/utils/ids.dart';
 import '../../core/utils/money.dart';
+import '../../data/models/customer.dart';
 import '../../data/models/outbox.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/settings.dart';
@@ -88,7 +89,19 @@ class DSaleService {
   ///
   /// [tenderedPence] is what the customer handed over (must be >= amount). Change
   /// is recorded as tendered − amount. Defaults to exact amount when omitted.
-  Future<DSaleResult> completeSale(int amountPence, {int? tenderedPence, List<DSaleMiscLine>? lines}) async {
+  ///
+  /// Pass [cardPayment] when the customer paid the whole amount by card: the sale is
+  /// recorded as a card payment (no change, no drawer kick). Pass [customer] to attach
+  /// them to the sale; when they have an email the receipt is queued to be emailed
+  /// (set [emailReceipt] false to skip, e.g. when amending an old sale).
+  Future<DSaleResult> completeSale(
+    int amountPence, {
+    int? tenderedPence,
+    List<DSaleMiscLine>? lines,
+    SalePayment? cardPayment,
+    Customer? customer,
+    bool emailReceipt = true,
+  }) async {
     final miscLines = (lines == null || lines.isEmpty)
         ? (amountPence > 0 ? [DSaleMiscLine(unitPence: amountPence)] : const <DSaleMiscLine>[])
         : lines.where((l) => l.unitPence > 0 && l.quantity > 0).toList();
@@ -96,11 +109,12 @@ class DSaleService {
     if (total <= 0) {
       return const DSaleResult(ok: false, message: 'Add at least one Misc amount first', error: true);
     }
-    final tendered = tenderedPence ?? total;
+    final byCard = cardPayment != null;
+    final tendered = byCard ? total : (tenderedPence ?? total);
     if (tendered < total) {
       return const DSaleResult(ok: false, message: 'Cash tendered is less than the amount due', error: true);
     }
-    final change = tendered - total;
+    final change = byCard ? 0 : tendered - total;
     final shift = ref.read(shiftProvider);
     if (shift == null) {
       return const DSaleResult(ok: false, message: 'Open the register before taking a sale', error: true);
@@ -144,6 +158,9 @@ class DSaleService {
       deviceId: session.deviceId,
       soldAt: DateTime.now(),
       saleType: 'instore',
+      customerId: customer?.id,
+      customerName: customer?.label,
+      customerEmail: customer?.email,
       subtotalPence: total,
       discountPence: 0,
       taxPence: 0,
@@ -153,18 +170,42 @@ class DSaleService {
       notes: 'EPOS Direct Sale',
       lines: saleLines,
       payments: [
-        SalePayment(method: PaymentMethod.cash, amountPence: total, tenderedPence: tendered),
+        if (byCard)
+          SalePayment(
+            method: PaymentMethod.card,
+            amountPence: total,
+            provider: cardPayment.provider,
+            reference: cardPayment.reference,
+            cardBrand: cardPayment.cardBrand,
+            cardLast4: cardPayment.cardLast4,
+          )
+        else
+          SalePayment(method: PaymentMethod.cash, amountPence: total, tenderedPence: tendered),
       ],
     );
 
     await ref.read(localSalesProvider.notifier).add(sale);
     AppLog.info(
-      'Direct Sale ${sale.receiptNumber} ${sale.totalPence}p · ${saleLines.length} misc line(s) '
-      '(tendered ${tendered}p change ${change}p)',
+      byCard
+          ? 'Direct Sale ${sale.receiptNumber} ${sale.totalPence}p · ${saleLines.length} misc line(s) (card)'
+          : 'Direct Sale ${sale.receiptNumber} ${sale.totalPence}p · ${saleLines.length} misc line(s) '
+              '(tendered ${tendered}p change ${change}p)',
     );
 
+    String emailNote = '';
+    final email = customer?.email?.trim() ?? '';
+    if (emailReceipt && email.contains('@')) {
+      try {
+        await ref.read(checkoutServiceProvider).emailReceipt(sale, email);
+        emailNote = ' · receipt will be emailed to $email';
+      } catch (e) {
+        AppLog.warn('Direct Sale email receipt failed: $e');
+      }
+    }
+
     String drawerNote = '';
-    if (settings.openDrawerOnCash) {
+    // Card sales never touch the cash drawer.
+    if (!byCard && settings.openDrawerOnCash) {
       final drawerErr = await ref.read(printerServiceProvider).tryOpenDrawer();
       if (drawerErr != null) {
         drawerNote = ' · drawer did not open: $drawerErr';
@@ -173,9 +214,11 @@ class DSaleService {
 
     final changeNote = change > 0 ? ' · change £${(change / 100).toStringAsFixed(2)}' : '';
     final linesNote = saleLines.length > 1 ? ' · ${saleLines.length} items' : '';
+    final cardNote = byCard ? ' by card' : '';
+    final customerNote = customer == null ? '' : ' · ${customer.label}';
     return DSaleResult(
       ok: true,
-      message: 'Sale ${sale.receiptNumber} · £${(total / 100).toStringAsFixed(2)} recorded$linesNote$changeNote$drawerNote',
+      message: 'Sale ${sale.receiptNumber} · £${(total / 100).toStringAsFixed(2)} recorded$cardNote$linesNote$changeNote$customerNote$emailNote$drawerNote',
       sale: sale,
       error: drawerNote.isNotEmpty,
     );
@@ -285,7 +328,19 @@ class DSaleService {
     }
     final voided = await voidSale(sale, reason: 'Amended via Direct Sale');
     if (!voided.ok) return voided;
-    final created = await completeSale(newAmountPence, tenderedPence: tendered);
+    // Keep how it was paid and who it was for — an amended card sale must stay a card sale.
+    final firstPayment = sale.payments.isEmpty ? null : sale.payments.first;
+    final wasCard = firstPayment?.method == PaymentMethod.card;
+    final customer = sale.customerId == null
+        ? null
+        : Customer(id: sale.customerId!, name: sale.customerName ?? 'Customer', email: sale.customerEmail);
+    final created = await completeSale(
+      newAmountPence,
+      tenderedPence: tendered,
+      cardPayment: wasCard ? firstPayment : null,
+      customer: customer,
+      emailReceipt: false,
+    );
     if (!created.ok) {
       return DSaleResult(
         ok: false,

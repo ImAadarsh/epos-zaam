@@ -12,14 +12,18 @@ import '../../core/utils/money.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/manager_override.dart';
 import '../../core/widgets/onscreen_keyboard.dart';
+import '../../data/models/customer.dart';
+import '../../data/models/sale.dart';
 import '../../data/models/settings.dart';
 import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/session.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/shift_repository.dart';
+import '../customers/customer_picker.dart';
 import '../register/open_register_card.dart';
 import '../shell/app_shell.dart';
 import '../shell/status_bar.dart';
+import '../sell/card_tender.dart';
 import '../sell/widgets/cash_notes.dart';
 import 'cash_drawer_dialog.dart';
 import 'dsale_archive.dart';
@@ -42,6 +46,8 @@ class _DirectSaleScreenState extends ConsumerState<DirectSaleScreen> {
   String _digits = '';
   /// Misc lines built with OK before SALE takes payment (qty defaults to 1).
   final List<DSaleMiscLine> _cart = [];
+  /// Customer attached to the sale being built (cleared once the sale is recorded).
+  Customer? _customer;
   bool _busy = false;
   String? _flash;
   bool _flashError = false;
@@ -236,11 +242,30 @@ class _DirectSaleScreenState extends ConsumerState<DirectSaleScreen> {
       return;
     }
     final due = lines.fold<int>(0, (a, l) => a + l.totalPence);
-    final tendered = await showCashTenderDialog(context, amountDuePence: due, playClick: true);
-    if (!mounted || tendered == null) return;
+    final tender = await showCashTenderDialog(context, amountDuePence: due, playClick: true);
+    if (!mounted || tender == null) return;
+
+    // "Take by card" pays the whole amount by card and submits straight away.
+    SalePayment? cardPayment;
+    if (tender.byCard) {
+      cardPayment = await takeCardPaymentInFull(context, ref, due);
+      if (!mounted || cardPayment == null) return;
+    }
+
     await _run(() async {
-      final r = await ref.read(dSaleServiceProvider).completeSale(due, tenderedPence: tendered, lines: lines);
-      if (r.ok && mounted) setState(() => _cart.clear());
+      final r = await ref.read(dSaleServiceProvider).completeSale(
+            due,
+            tenderedPence: tender.byCard ? null : tender.tenderedPence,
+            lines: lines,
+            cardPayment: cardPayment,
+            customer: _customer,
+          );
+      if (r.ok && mounted) {
+        setState(() {
+          _cart.clear();
+          _customer = null;
+        });
+      }
       return r;
     });
   }
@@ -339,6 +364,19 @@ class _DirectSaleScreenState extends ConsumerState<DirectSaleScreen> {
       title: const Text('Direct Sale'),
       actionsIconTheme: const IconThemeData(color: Colors.white),
       actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: CustomerHeaderButton(
+            customer: _customer,
+            color: Colors.white70,
+            onChanged: _busy
+                ? (_) {}
+                : (c) {
+                    _click();
+                    setState(() => _customer = c);
+                  },
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.only(right: 4),
           child: Tooltip(

@@ -193,6 +193,13 @@ class ShiftController extends Notifier<ShiftState?> {
     return ShiftReport.fromServer(res);
   }
 
+  /// Cash / card takings of this till's open shift, worked out on the device (instant, works offline).
+  PaymentSplit tillSplit() {
+    final shift = state;
+    if (shift == null) return const PaymentSplit();
+    return PaymentSplit.fromPayments(_localReport(shift).payments);
+  }
+
   ShiftReport _localReport(ShiftState shift, {int? countedPence}) {
     final sales = ref.read(localSalesProvider).where((s) => s.shiftClientId == shift.clientId).toList();
     final live = sales.where((s) => s.status != 'voided').toList();

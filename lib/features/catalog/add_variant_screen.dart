@@ -98,6 +98,7 @@ class _AddVariantScreenState extends ConsumerState<AddVariantScreen> {
   String? _qtyError;
   String? _parentError;
   bool _saving = false;
+  final List<({TextEditingController name, TextEditingController qty, TextEditingController unitPrice, TextEditingController totalPrice})> _draftGroups = [];
   bool _defaultsReady = false;
 
   static const _currencies = ['GBP', 'EUR', 'USD', 'AED', 'AUD', 'CAD', 'CHF', 'INR', 'NZD', 'SAR', 'ZAR'];
@@ -625,6 +626,21 @@ class _AddVariantScreenState extends ConsumerState<AddVariantScreen> {
             heightValue: heightVal,
             dimensionUnit: (lengthVal == null && widthVal == null && heightVal == null) ? null : _dimensionUnit,
           );
+      for (final g in _draftGroups) {
+        final gName = g.name.text.trim();
+        final gQty = int.tryParse(g.qty.text.trim()) ?? 0;
+        if (gName.isEmpty || gQty < 1) continue;
+        final uPrice = double.tryParse(g.unitPrice.text.trim());
+        final tPrice = double.tryParse(g.totalPrice.text.trim());
+        await ref.read(catalogProvider.notifier).createVariantGroup(
+              catalogItemId: _parent!.id,
+              variantId: product.variantId,
+              name: gName,
+              quantity: gQty,
+              unitPrice: uPrice,
+              totalPrice: tPrice,
+            );
+      }
       if (!mounted) return;
       showMessage(context, '${product.displayName} added to Sell.');
       final next = await showDialog<_AfterSave>(
@@ -1086,6 +1102,94 @@ class _AddVariantScreenState extends ConsumerState<AddVariantScreen> {
                       trailing: const Icon(Icons.expand_more),
                       onTap: _pickDimensionUnit,
                     ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        const Expanded(child: CatalogSectionTitle(title: 'Bulk Groups (Optional)')),
+                        TextButton.icon(
+                          onPressed: () => setState(() {
+                            _draftGroups.add((
+                              name: TextEditingController(text: 'Bulk Pack'),
+                              qty: TextEditingController(text: '10'),
+                              unitPrice: TextEditingController(text: _price.text.trim()),
+                              totalPrice: TextEditingController(),
+                            ));
+                          }),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add group'),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < _draftGroups.length; i++) ...[
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextField(
+                                      controller: _draftGroups[i].name,
+                                      decoration: const InputDecoration(labelText: 'Group name', isDense: true),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _draftGroups[i].qty,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                      decoration: const InputDecoration(labelText: 'Units', isDense: true),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 20),
+                                    onPressed: () => setState(() => _draftGroups.removeAt(i)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _draftGroups[i].unitPrice,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(labelText: 'Price / unit', isDense: true),
+                                      onChanged: (val) {
+                                        final u = double.tryParse(val);
+                                        final q = int.tryParse(_draftGroups[i].qty.text.trim()) ?? 1;
+                                        if (u != null && q > 0) {
+                                          _draftGroups[i].totalPrice.text = (u * q).toStringAsFixed(2);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _draftGroups[i].totalPrice,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(labelText: 'Total group price', isDense: true),
+                                      onChanged: (val) {
+                                        final t = double.tryParse(val);
+                                        final q = int.tryParse(_draftGroups[i].qty.text.trim()) ?? 1;
+                                        if (t != null && q > 0) {
+                                          _draftGroups[i].unitPrice.text = (t / q).toStringAsFixed(4);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed: _saving || !online ? null : _save,

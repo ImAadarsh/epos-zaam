@@ -60,6 +60,7 @@ class PosSettings {
     this.usbProductId = 0,
     this.paperWidth = 80,
     this.openDrawerOnCash = true,
+    this.drawerKickMethod = 0,
     this.receiptFooter = 'Thank you for shopping with us!',
     this.themeMode = 'system',
     this.gridColumns = 0,
@@ -119,6 +120,9 @@ class PosSettings {
   final int usbProductId;
   final int paperWidth;
   final bool openDrawerOnCash;
+
+  /// Index into `DrawerKickMethod` (0 = automatic / send all commands).
+  final int drawerKickMethod;
   final String receiptFooter;
 
   final String themeMode;
@@ -175,6 +179,7 @@ class PosSettings {
     int? usbProductId,
     int? paperWidth,
     bool? openDrawerOnCash,
+    int? drawerKickMethod,
     String? receiptFooter,
     String? themeMode,
     int? gridColumns,
@@ -221,6 +226,7 @@ class PosSettings {
         usbProductId: usbProductId ?? this.usbProductId,
         paperWidth: paperWidth ?? this.paperWidth,
         openDrawerOnCash: openDrawerOnCash ?? this.openDrawerOnCash,
+        drawerKickMethod: drawerKickMethod ?? this.drawerKickMethod,
         receiptFooter: receiptFooter ?? this.receiptFooter,
         themeMode: themeMode ?? this.themeMode,
         gridColumns: gridColumns ?? this.gridColumns,
@@ -268,6 +274,7 @@ class PosSettings {
         'usbProductId': usbProductId,
         'paperWidth': paperWidth,
         'openDrawerOnCash': openDrawerOnCash,
+        'drawerKickMethod': drawerKickMethod,
         'receiptFooter': receiptFooter,
         'themeMode': themeMode,
         'gridColumns': gridColumns,
@@ -320,6 +327,7 @@ class PosSettings {
       usbProductId: i('usbProductId', d.usbProductId),
       paperWidth: i('paperWidth', d.paperWidth),
       openDrawerOnCash: b('openDrawerOnCash', d.openDrawerOnCash),
+      drawerKickMethod: i('drawerKickMethod', d.drawerKickMethod),
       receiptFooter: s('receiptFooter', d.receiptFooter),
       themeMode: s('themeMode', d.themeMode),
       gridColumns: i('gridColumns', d.gridColumns),

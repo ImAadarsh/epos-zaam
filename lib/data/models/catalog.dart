@@ -399,3 +399,69 @@ class ModifierGroup {
         modifiers: ((j['modifiers'] as List?) ?? []).map((m) => Modifier.fromJson(Map<String, dynamic>.from(m as Map))).toList(),
       );
 }
+
+/// Bulk selling group derived from a single variant (e.g. "200-unit pack of Variant B").
+class VariantGroup {
+  const VariantGroup({
+    required this.id,
+    required this.catalogItemId,
+    required this.variantId,
+    required this.name,
+    this.groupSku,
+    required this.quantity,
+    required this.unitPricePence,
+    required this.totalPricePence,
+    this.currency = 'GBP',
+    this.active = true,
+    this.deleted = false,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String catalogItemId;
+  final String variantId;
+  final String name;
+  final String? groupSku;
+  final int quantity;
+  final int unitPricePence;
+  final int totalPricePence;
+  final String currency;
+  final bool active;
+  final bool deleted;
+  final String? updatedAt;
+
+  int availableGroupsForStock(int? variantStock) {
+    if (variantStock == null || variantStock <= 0 || quantity <= 0) return 0;
+    return variantStock ~/ quantity;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'catalogItemId': catalogItemId,
+        'variantId': variantId,
+        'name': name,
+        'groupSku': groupSku,
+        'quantity': quantity,
+        'unitPricePence': unitPricePence,
+        'totalPricePence': totalPricePence,
+        'currency': currency,
+        'active': active,
+        'deleted': deleted,
+        'updatedAt': updatedAt,
+      };
+
+  factory VariantGroup.fromJson(Map<String, dynamic> j) => VariantGroup(
+        id: '${j['id']}',
+        catalogItemId: '${j['catalogItemId'] ?? ''}',
+        variantId: '${j['variantId'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        groupSku: j['groupSku'] as String?,
+        quantity: ((j['quantity'] as num?)?.toInt() ?? 1).clamp(1, 100000000),
+        unitPricePence: (j['unitPricePence'] as num?)?.toInt() ?? toPence(j['unitPrice'] as num?),
+        totalPricePence: (j['totalPricePence'] as num?)?.toInt() ?? toPence(j['totalPrice'] as num?),
+        currency: '${j['currency'] ?? 'GBP'}',
+        active: j['active'] != false,
+        deleted: j['deleted'] == true,
+        updatedAt: j['updatedAt'] as String?,
+      );
+}

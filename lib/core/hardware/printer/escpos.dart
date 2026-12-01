@@ -5,6 +5,26 @@ import 'receipt.dart';
 
 /// Minimal ESC/POS encoder covering what receipts need on common 58/80mm
 /// thermal printers (Epson TM, Star in ESC/POS mode, Xprinter, Munbyn, ...).
+/// Drawer kick commands. [auto] sends all of them; the rest send exactly one so
+/// you can find which one a given printer / drawer pair responds to.
+enum DrawerKickMethod {
+  auto('Automatic (send all)', 'Tries every common command at once'),
+  escPin2('ESC p — pin 2 (short pulse)', 'Epson style, 50 ms on'),
+  escPin5('ESC p — pin 5 (short pulse)', 'Epson style, 50 ms on'),
+  escPin2Long('ESC p — pin 2 (long pulse)', 'Epson style, 200 ms on'),
+  escPin5Long('ESC p — pin 5 (long pulse)', 'Epson style, 200 ms on'),
+  dlePin2('DLE DC4 — pin 2', 'Real-time pulse, common on built-in POS printers'),
+  dlePin5('DLE DC4 — pin 5', 'Real-time pulse, common on built-in POS printers'),
+  bel('BEL (Star line mode)', 'Star printers in line mode');
+
+  const DrawerKickMethod(this.label, this.hint);
+  final String label;
+  final String hint;
+
+  static DrawerKickMethod fromIndex(int i) =>
+      (i >= 0 && i < values.length) ? values[i] : DrawerKickMethod.auto;
+}
+
 class EscPosEncoder {
   EscPosEncoder({this.paperWidth = 80}) : columns = paperWidth >= 80 ? 48 : 32;
 
@@ -28,14 +48,38 @@ class EscPosEncoder {
   /// Sends both ESC/POS pin pulses (Epson / Star ESC/POS mode) and Star Line
   /// Mode BEL — covers Star TSP100 / TSP143IIIU+ and common SAM4S drawers
   /// whether the printer is in ESC/POS or Star Line mode.
-  void openDrawer() {
-    // ESC/POS: ESC p m t1 t2 — pin 2 then pin 5 (drawer wiring varies).
-    // Pulse ~100ms / 500ms so the solenoid has time to fire.
-    _b.add([_esc, 0x70, 0x00, 0x32, 0xFA]);
-    _b.add([_esc, 0x70, 0x01, 0x32, 0xFA]);
-    // Star Line Mode / StarPRNT: BEL and ESC BEL
-    _b.addByte(0x07);
-    _b.add([_esc, 0x07]);
+  ///
+  /// [method] picks one specific command (for printers that only honour one);
+  /// null / [DrawerKickMethod.auto] sends every common variant.
+  void openDrawer([DrawerKickMethod? method]) {
+    switch (method ?? DrawerKickMethod.auto) {
+      case DrawerKickMethod.auto:
+        // ESC/POS: ESC p m t1 t2 — pin 2 then pin 5 (drawer wiring varies).
+        // Pulse ~100ms / 500ms so the solenoid has time to fire.
+        _b.add([_esc, 0x70, 0x00, 0x32, 0xFA]);
+        _b.add([_esc, 0x70, 0x01, 0x32, 0xFA]);
+        // Real-time DLE DC4 pulse (many integrated POS printers use this one).
+        _b.add([0x10, 0x14, 0x01, 0x00, 0x01]);
+        _b.add([0x10, 0x14, 0x01, 0x01, 0x01]);
+        // Star Line Mode / StarPRNT: BEL and ESC BEL
+        _b.addByte(0x07);
+        _b.add([_esc, 0x07]);
+      case DrawerKickMethod.escPin2:
+        _b.add([_esc, 0x70, 0x00, 0x19, 0xFA]);
+      case DrawerKickMethod.escPin5:
+        _b.add([_esc, 0x70, 0x01, 0x19, 0xFA]);
+      case DrawerKickMethod.escPin2Long:
+        _b.add([_esc, 0x70, 0x00, 0x64, 0xFA]);
+      case DrawerKickMethod.escPin5Long:
+        _b.add([_esc, 0x70, 0x01, 0x64, 0xFA]);
+      case DrawerKickMethod.dlePin2:
+        _b.add([0x10, 0x14, 0x01, 0x00, 0x01]);
+      case DrawerKickMethod.dlePin5:
+        _b.add([0x10, 0x14, 0x01, 0x01, 0x01]);
+      case DrawerKickMethod.bel:
+        _b.addByte(0x07);
+        _b.add([_esc, 0x07]);
+    }
   }
 
   void text(String s) {
@@ -96,9 +140,14 @@ class EscPosEncoder {
   Uint8List bytes() => _b.toBytes();
 
   /// Renders a whole receipt, including the barcode and drawer kick.
-  static Uint8List render(ReceiptDoc doc, {int paperWidth = 80, bool cutPaper = true}) {
+  static Uint8List render(
+    ReceiptDoc doc, {
+    int paperWidth = 80,
+    bool cutPaper = true,
+    DrawerKickMethod drawerMethod = DrawerKickMethod.auto,
+  }) {
     final e = EscPosEncoder(paperWidth: paperWidth)..init();
-    if (doc.openDrawer) e.openDrawer();
+    if (doc.openDrawer) e.openDrawer(drawerMethod);
     for (final row in doc.rows) {
       switch (row.style) {
         case ReceiptStyle.large:
@@ -145,16 +194,16 @@ class EscPosEncoder {
     }
     e.feed(4);
     // Kick again at the end — some Star TSP100 units ignore an early-only pulse.
-    if (doc.openDrawer) e.openDrawer();
+    if (doc.openDrawer) e.openDrawer(drawerMethod);
     if (cutPaper) e.cut();
     return e.bytes();
   }
 
   /// Just the drawer kick (for "No sale" / Test open drawer / cash sales).
   /// Init + dual-mode kick + short feed so the USB buffer flushes cleanly.
-  static Uint8List drawerOnly() => (EscPosEncoder()
+  static Uint8List drawerOnly([DrawerKickMethod method = DrawerKickMethod.auto]) => (EscPosEncoder()
         ..init()
-        ..openDrawer()
+        ..openDrawer(method)
         ..feed(1))
       .bytes();
 }

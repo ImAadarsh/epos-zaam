@@ -89,7 +89,11 @@ class PrinterService {
       case PrinterType.network:
         if (s.printerHost.trim().isEmpty) throw PrinterException('Set the printer IP address in Settings → Printer.');
         try {
-          await sendRaw(s.printerHost.trim(), s.printerPort, EscPosEncoder.render(doc, paperWidth: s.paperWidth));
+          await sendRaw(
+            s.printerHost.trim(),
+            s.printerPort,
+            EscPosEncoder.render(doc, paperWidth: s.paperWidth, drawerMethod: DrawerKickMethod.fromIndex(s.drawerKickMethod)),
+          );
         } on UnsupportedError catch (e) {
           throw PrinterException(e.message ?? 'Network printing is not supported here.');
         } catch (e) {
@@ -98,7 +102,9 @@ class PrinterService {
       case PrinterType.usb:
         await _ensureUsb();
         try {
-          await sendUsb(EscPosEncoder.render(doc, paperWidth: s.paperWidth));
+          await sendUsb(
+            EscPosEncoder.render(doc, paperWidth: s.paperWidth, drawerMethod: DrawerKickMethod.fromIndex(s.drawerKickMethod)),
+          );
         } on UnsupportedError catch (e) {
           throw PrinterException(e.message ?? 'USB printing is not supported here.');
         } catch (e) {
@@ -111,18 +117,21 @@ class PrinterService {
   }
 
   /// Kicks the cash drawer (drawer is wired to the receipt printer's kick port).
-  Future<void> openDrawer() async {
+  ///
+  /// [method] overrides the saved method (used by the "try each command" test).
+  Future<void> openDrawer({DrawerKickMethod? method}) async {
     final s = _settings();
-    AppLog.info('Drawer kick via ${s.printerType.name}');
+    final kick = method ?? DrawerKickMethod.fromIndex(s.drawerKickMethod);
+    AppLog.info('Drawer kick via ${s.printerType.name} [${kick.name}]');
     switch (s.printerType) {
       case PrinterType.network:
         if (s.printerHost.trim().isEmpty) {
           throw PrinterException('A cash drawer needs a network ESC/POS printer configured in Settings → Printer.');
         }
-        await sendRaw(s.printerHost.trim(), s.printerPort, EscPosEncoder.drawerOnly());
+        await sendRaw(s.printerHost.trim(), s.printerPort, EscPosEncoder.drawerOnly(kick));
       case PrinterType.usb:
         await _ensureUsb();
-        await sendUsb(EscPosEncoder.drawerOnly());
+        await sendUsb(EscPosEncoder.drawerOnly(kick));
       case PrinterType.system:
         throw PrinterException(
           'Cash drawer cannot open with “System print dialog”. '

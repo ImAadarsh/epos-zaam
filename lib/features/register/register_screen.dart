@@ -15,6 +15,7 @@ import '../../data/repositories/shift_repository.dart';
 import '../shell/status_bar.dart';
 import 'close_register_screen.dart';
 import 'open_register_card.dart';
+import 'payment_split.dart';
 import 'shift_report_view.dart';
 
 /// Register tab: session summary, X-read, cash in/out, no sale, close register.
@@ -130,6 +131,13 @@ class RegisterScreen extends ConsumerWidget {
                       Text('${sales.length} sales on this till', style: theme.textTheme.bodySmall),
                     ]),
                   ]),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: PaymentSplitStrip(split: ref.read(shiftProvider.notifier).tillSplit()),
                 ),
               ),
               const SizedBox(height: 12),

@@ -332,7 +332,17 @@ class _CartLineTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(line.product.displayName, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+                    Text(
+                      line.isGroup
+                          ? '${line.product.displayName} — ${line.groupName ?? "${line.groupUnitQuantity}-pack"}'
+                          : line.product.displayName,
+                      style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                    ),
+                    if (line.isGroup)
+                      Text(
+                        '${line.quantity} ${line.quantity == 1 ? 'group' : 'groups'} · ${line.totalVariantUnits} units total',
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w600),
+                      ),
                     if (details.isNotEmpty) Text(details.join(' · '), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                   ],
                 ),

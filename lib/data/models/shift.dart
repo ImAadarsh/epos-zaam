@@ -63,6 +63,39 @@ class PaymentBreakdown {
   int get netPence => takenPence + refundedPence;
 }
 
+/// Takings split by how the customer paid: cash vs card (everything else is "other").
+/// Amounts are net of refunds, in pence.
+class PaymentSplit {
+  const PaymentSplit({this.cashPence = 0, this.cardPence = 0, this.otherPence = 0, this.cashCount = 0, this.cardCount = 0, this.otherCount = 0});
+
+  final int cashPence;
+  final int cardPence;
+  final int otherPence;
+  final int cashCount;
+  final int cardCount;
+  final int otherCount;
+
+  int get totalPence => cashPence + cardPence + otherPence;
+
+  factory PaymentSplit.fromPayments(Iterable<PaymentBreakdown> payments) {
+    var cash = 0, card = 0, other = 0, cashN = 0, cardN = 0, otherN = 0;
+    for (final p in payments) {
+      switch (p.method) {
+        case 'cash':
+          cash += p.netPence;
+          cashN += p.count;
+        case 'card':
+          card += p.netPence;
+          cardN += p.count;
+        default:
+          other += p.netPence;
+          otherN += p.count;
+      }
+    }
+    return PaymentSplit(cashPence: cash, cardPence: card, otherPence: other, cashCount: cashN, cardCount: cardN, otherCount: otherN);
+  }
+}
+
 class NamedAmount {
   const NamedAmount(this.name, this.count, this.amountPence);
   final String name;
@@ -137,6 +170,9 @@ class ShiftReport {
   final bool isRange;
   final DateTime? rangeFrom;
   final DateTime? rangeTo;
+
+  /// Cash vs card takings (net of refunds).
+  PaymentSplit get split => PaymentSplit.fromPayments(payments);
 
   int get averageSalePence => salesCount == 0 ? 0 : (netPence / salesCount).round();
 

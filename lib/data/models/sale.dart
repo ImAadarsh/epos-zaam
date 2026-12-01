@@ -90,6 +90,9 @@ class SaleLine {
   const SaleLine({
     this.orderLineId,
     required this.variantId,
+    this.variantGroupId,
+    this.groupCount,
+    this.groupUnitQuantity,
     required this.sku,
     required this.name,
     required this.quantity,
@@ -107,6 +110,9 @@ class SaleLine {
 
   final String? orderLineId;
   final String variantId;
+  final String? variantGroupId;
+  final int? groupCount;
+  final int? groupUnitQuantity;
   final String sku;
   final String name;
   final int quantity;
@@ -144,6 +150,9 @@ class SaleLine {
   Map<String, dynamic> toApi() => {
         // Empty variantId = miscellaneous / Direct Sale line (nullable on the server).
         'variantId': variantId.trim().isEmpty ? null : variantId,
+        if (variantGroupId != null && variantGroupId!.isNotEmpty) 'variantGroupId': variantGroupId,
+        if (groupCount != null) 'groupCount': groupCount,
+        if (groupUnitQuantity != null) 'groupUnitQuantity': groupUnitQuantity,
         'sku': sku.isEmpty ? (variantId.trim().isEmpty ? 'MISC' : variantId) : sku,
         'name': name,
         'quantity': quantity,
@@ -160,6 +169,9 @@ class SaleLine {
   Map<String, dynamic> toJson() => {
         'orderLineId': orderLineId,
         'variantId': variantId,
+        'variantGroupId': variantGroupId,
+        'groupCount': groupCount,
+        'groupUnitQuantity': groupUnitQuantity,
         'sku': sku,
         'name': name,
         'quantity': quantity,
@@ -178,6 +190,9 @@ class SaleLine {
   factory SaleLine.fromJson(Map<String, dynamic> j) => SaleLine(
         orderLineId: j['orderLineId']?.toString(),
         variantId: '${j['variantId']}',
+        variantGroupId: j['variantGroupId']?.toString(),
+        groupCount: (j['groupCount'] as num?)?.toInt(),
+        groupUnitQuantity: (j['groupUnitQuantity'] as num?)?.toInt(),
         sku: '${j['sku'] ?? ''}',
         name: '${j['name'] ?? ''}',
         quantity: (j['quantity'] as num?)?.toInt() ?? 1,

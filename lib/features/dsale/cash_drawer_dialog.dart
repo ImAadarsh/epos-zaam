@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/hardware/printer/escpos.dart';
 import '../../core/hardware/printer/printer_service.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../data/models/settings.dart';
@@ -114,11 +115,49 @@ class _CashDrawerPanel extends ConsumerWidget {
                   }
                 },
         ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            'Drawer command',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            'Tap a command — it is sent to the drawer straight away and saved. '
+            'Keep the one that opens the drawer. Automatic sends them all.',
+            style: TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+        ),
+        for (final m in DrawerKickMethod.values)
+          ListTile(
+            dense: true,
+            enabled: canKick,
+            leading: Icon(
+              s.drawerKickMethod == m.index ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: s.drawerKickMethod == m.index ? const Color(0xFF5B9CFF) : Colors.white54,
+            ),
+            title: Text(m.label),
+            subtitle: Text(m.hint),
+            onTap: !canKick
+                ? null
+                : () async {
+                    ctrl.update((x) => x.copyWith(drawerKickMethod: m.index));
+                    try {
+                      await ref.read(printerServiceProvider).openDrawer(method: m);
+                      if (context.mounted) showMessage(context, 'Sent “${m.label}” — did the drawer open?');
+                    } catch (e) {
+                      if (context.mounted) showMessage(context, '$e', error: true);
+                    }
+                  },
+          ),
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('How to connect'),
           subtitle: Text(
-            'Please connect the drawer to the printer DK (RJ11) port.',
+            'The drawer RJ11 cable goes into the drawer port of the POS unit / printer board. '
+            'The command is sent to the USB printer the till is connected to.',
           ),
         ),
       ],

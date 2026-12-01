@@ -16,6 +16,7 @@ class CatalogState {
   const CatalogState({
     this.products = const {},
     this.modifierGroups = const [],
+    this.variantGroups = const [],
     this.codeIndex = const {},
     this.loaded = false,
     this.syncing = false,
@@ -28,6 +29,7 @@ class CatalogState {
   /// Keyed by variant id.
   final Map<String, Product> products;
   final List<ModifierGroup> modifierGroups;
+  final List<VariantGroup> variantGroups;
 
   /// Barcode / SKU (lower-cased) → variant id, for instant scan lookups.
   final Map<String, String> codeIndex;
@@ -98,9 +100,16 @@ class CatalogState {
     return modifierGroups.where((g) => ids.contains(g.id) || g.catalogItemIds.contains(p.catalogItemId)).toList();
   }
 
+  List<VariantGroup> variantGroupsFor(String variantId) =>
+      variantGroups.where((g) => g.variantId == variantId && g.active && !g.deleted).toList();
+
+  List<VariantGroup> variantGroupsForItem(String catalogItemId) =>
+      variantGroups.where((g) => g.catalogItemId == catalogItemId && g.active && !g.deleted).toList();
+
   CatalogState copyWith({
     Map<String, Product>? products,
     List<ModifierGroup>? modifierGroups,
+    List<VariantGroup>? variantGroups,
     bool? loaded,
     bool? syncing,
     DateTime? lastSync,
@@ -113,6 +122,7 @@ class CatalogState {
     return CatalogState(
       products: prods,
       modifierGroups: modifierGroups ?? this.modifierGroups,
+      variantGroups: variantGroups ?? this.variantGroups,
       codeIndex: products == null ? codeIndex : _index(prods),
       loaded: loaded ?? this.loaded,
       syncing: syncing ?? this.syncing,
@@ -279,9 +289,11 @@ class CatalogController extends Notifier<CatalogState> {
 
     final rows = await _db.all(LocalDb.products);
     final groups = await _db.all(LocalDb.modifierGroups);
+    final vGroups = await _db.all(LocalDb.variantGroups);
     state = state.copyWith(
       products: {for (final r in rows) '${r['variantId']}': Product.fromJson(r)},
       modifierGroups: groups.map(ModifierGroup.fromJson).toList(),
+      variantGroups: vGroups.map(VariantGroup.fromJson).toList(),
       loaded: true,
       serverTime: meta['serverTime'] as String?,
       stockServerTime: meta['stockServerTime'] as String?,
@@ -341,6 +353,23 @@ class CatalogController extends Notifier<CatalogState> {
       }
       final incoming = ((res['products'] as List?) ?? []).map((e) => Product.fromApi(Map<String, dynamic>.from(e as Map))).toList();
       final groups = ((res['modifierGroups'] as List?) ?? []).map((e) => ModifierGroup.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      final incomingVGroups = ((res['variantGroups'] as List?) ?? []).map((e) => VariantGroup.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+
+      List<VariantGroup> nextVGroups;
+      if (since == null) {
+        nextVGroups = incomingVGroups.where((g) => !g.deleted).toList();
+      } else {
+        final byId = {for (final g in state.variantGroups) g.id: g};
+        for (final g in incomingVGroups) {
+          if (g.deleted) {
+            byId.remove(g.id);
+          } else {
+            byId[g.id] = g;
+          }
+        }
+        nextVGroups = byId.values.toList();
+      }
+      await _db.replaceAll(LocalDb.variantGroups, {for (final g in nextVGroups) g.id: g.toJson()});
 
       var next = <String, Product>{};
       if (since == null) {
@@ -376,6 +405,7 @@ class CatalogController extends Notifier<CatalogState> {
       state = state.copyWith(
         products: next,
         modifierGroups: groups,
+        variantGroups: nextVGroups,
         syncing: false,
         loaded: true,
         lastSync: DateTime.now(),
@@ -1004,10 +1034,67 @@ class CatalogController extends Notifier<CatalogState> {
     }
   }
 
+  Future<VariantGroup> createVariantGroup({
+    required String catalogItemId,
+    required String variantId,
+    required String name,
+    String? groupSku,
+    required int quantity,
+    double? unitPrice,
+    double? totalPrice,
+    String status = 'active',
+  }) async {
+    final res = await ref.read(apiClientProvider).post('/api/pos/variant-groups', data: {
+      'catalogItemId': catalogItemId,
+      'variantId': variantId,
+      'name': name.trim(),
+      if (groupSku != null && groupSku.trim().isNotEmpty) 'groupSku': groupSku.trim(),
+      'quantity': quantity < 1 ? 1 : quantity,
+      'unitPrice': ?unitPrice,
+      'totalPrice': ?totalPrice,
+      'status': status,
+    });
+    final g = VariantGroup.fromJson(Map<String, dynamic>.from(res as Map));
+    final next = [...state.variantGroups.where((x) => x.id != g.id), g];
+    state = state.copyWith(variantGroups: next);
+    await _db.replaceAll(LocalDb.variantGroups, {for (final x in next) x.id: x.toJson()});
+    return g;
+  }
+
+  Future<VariantGroup> updateVariantGroup(
+    String id, {
+    String? name,
+    int? quantity,
+    double? unitPrice,
+    double? totalPrice,
+    String? status,
+  }) async {
+    final res = await ref.read(apiClientProvider).patch('/api/pos/variant-groups/$id', data: {
+      if (name != null) 'name': name.trim(),
+      if (quantity != null) 'quantity': quantity < 1 ? 1 : quantity,
+      if (unitPrice != null) 'unitPrice': unitPrice,
+      if (totalPrice != null) 'totalPrice': totalPrice,
+      if (status != null) 'status': status,
+    });
+    final g = VariantGroup.fromJson(Map<String, dynamic>.from(res as Map));
+    final next = [...state.variantGroups.where((x) => x.id != g.id), g];
+    state = state.copyWith(variantGroups: next);
+    await _db.replaceAll(LocalDb.variantGroups, {for (final x in next) x.id: x.toJson()});
+    return g;
+  }
+
+  Future<void> deleteVariantGroup(String id) async {
+    await ref.read(apiClientProvider).delete('/api/pos/variant-groups/$id');
+    final next = state.variantGroups.where((x) => x.id != id).toList();
+    state = state.copyWith(variantGroups: next);
+    await _db.replaceAll(LocalDb.variantGroups, {for (final x in next) x.id: x.toJson()});
+  }
+
   Future<void> clear() async {
     state = const CatalogState(loaded: true);
     await _db.replaceAll(LocalDb.products, {});
     await _db.replaceAll(LocalDb.modifierGroups, {});
+    await _db.replaceAll(LocalDb.variantGroups, {});
     await _db.deleteKv('catalog_meta');
   }
 }

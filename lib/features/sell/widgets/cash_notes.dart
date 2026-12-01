@@ -244,25 +244,37 @@ class _NoteButton extends StatelessWidget {
   }
 }
 
-/// Cash tender panel before completing a sale. Returns tendered pence, or null if cancelled.
-/// Completing is only allowed when [paid] >= [amountDuePence].
-Future<int?> showCashTenderDialog(
+/// How the customer paid in the tender popup: cash (with the amount handed over) or card (always the full amount).
+class TenderResult {
+  const TenderResult.cash(this.tenderedPence) : byCard = false;
+  const TenderResult.card() : tenderedPence = 0, byCard = true;
+
+  final bool byCard;
+  final int tenderedPence;
+}
+
+/// Tender panel before completing a sale. Returns how it was paid, or null if cancelled.
+/// Cash is only allowed when paid >= [amountDuePence]. "Take by card" pays the whole amount
+/// by card in one tap — there are no partial card payments here.
+Future<TenderResult?> showCashTenderDialog(
   BuildContext context, {
   required int amountDuePence,
   bool playClick = false,
+  bool allowCard = true,
 }) {
-  return showDialog<int>(
+  return showDialog<TenderResult>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => _CashTenderDialog(amountDuePence: amountDuePence, playClick: playClick),
+    builder: (ctx) => _CashTenderDialog(amountDuePence: amountDuePence, playClick: playClick, allowCard: allowCard),
   );
 }
 
 class _CashTenderDialog extends StatefulWidget {
-  const _CashTenderDialog({required this.amountDuePence, required this.playClick});
+  const _CashTenderDialog({required this.amountDuePence, required this.playClick, required this.allowCard});
 
   final int amountDuePence;
   final bool playClick;
+  final bool allowCard;
 
   @override
   State<_CashTenderDialog> createState() => _CashTenderDialogState();
@@ -453,7 +465,7 @@ class _CashTenderDialogState extends State<_CashTenderDialog> {
                 return KeyEventResult.handled;
               }
               if ((event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter) && _canComplete) {
-                Navigator.pop(context, _paid);
+                Navigator.pop(context, TenderResult.cash(_paid));
                 return KeyEventResult.handled;
               }
               return KeyEventResult.ignored;
@@ -519,24 +531,50 @@ class _CashTenderDialogState extends State<_CashTenderDialog> {
           ),
           child: const Text('Cancel', style: TextStyle(color: Colors.white70, fontSize: 17)),
         ),
-        FilledButton(
-          onPressed: _canComplete
-              ? () {
-                  // Capture before click sound — never let audio/haptics block completing the sale.
-                  final paid = _paid;
-                  try {
-                    _click();
-                  } catch (_) {}
-                  Navigator.pop(context, paid);
-                }
-              : null,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF1F8A4C),
-            disabledBackgroundColor: const Color(0xFF2A3A45),
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-            minimumSize: const Size(160, 52),
-          ),
-          child: const Text('Take cash', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.allowCard) ...[
+              FilledButton.icon(
+                onPressed: widget.amountDuePence > 0
+                    ? () {
+                        try {
+                          _click();
+                        } catch (_) {}
+                        Navigator.pop(context, const TenderResult.card());
+                      }
+                    : null,
+                icon: const Icon(Icons.credit_card),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF2F6FED),
+                  disabledBackgroundColor: const Color(0xFF2A3A45),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  minimumSize: const Size(160, 52),
+                ),
+                label: const Text('Take by card', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(width: 12),
+            ],
+            FilledButton(
+              onPressed: _canComplete
+                  ? () {
+                      // Capture before click sound — never let audio/haptics block completing the sale.
+                      final paid = _paid;
+                      try {
+                        _click();
+                      } catch (_) {}
+                      Navigator.pop(context, TenderResult.cash(paid));
+                    }
+                  : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF1F8A4C),
+                disabledBackgroundColor: const Color(0xFF2A3A45),
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                minimumSize: const Size(160, 52),
+              ),
+              child: const Text('Take cash', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            ),
+          ],
         ),
       ],
     );

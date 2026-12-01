@@ -18,7 +18,6 @@ import '../../data/repositories/shift_repository.dart';
 import '../auth/register_select_screen.dart';
 import '../availability/availability_screen.dart';
 import '../catalog/add_product_screen.dart';
-import '../catalog/add_variant_screen.dart';
 import '../display/connect_display_screen.dart';
 import '../register/register_screen.dart';
 import '../sales/previous_sales_screen.dart';
@@ -95,8 +94,7 @@ class OptionsScreen extends ConsumerWidget {
       (Icons.settings_outlined, 'Settings', 'Payments, receipts, printer, customer video, staff PINs', () async {
         if (await requirePermission(context, ref, Perm.settings) && context.mounted) _push(context, const SettingsScreen());
       }),
-      (Icons.add_box_outlined, 'Add Prod.', 'Create a catalogue product (no sell price yet)', () => openAddProductScreen(context, ref)),
-      (Icons.style_outlined, "Add Vt's.", 'Create a variant with price, barcode and stock', () => openAddVariantScreen(context, ref)),
+      (Icons.add_box_outlined, 'Add Product', 'Create product with variants, pricing, stock & groups', () => openAddProductScreen(context, ref)),
       (Icons.inventory_2_outlined, 'Manage Availability', 'Mark products and modifiers unavailable', () async {
         if (await requirePermission(context, ref, Perm.manageAvailability) && context.mounted) _push(context, const AvailabilityScreen());
       }),

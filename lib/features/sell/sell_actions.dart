@@ -34,28 +34,32 @@ Future<void> addProductToCart(BuildContext context, WidgetRef ref, Product produ
 
   final variants = catalog.variantsOf(product.catalogItemId).where((v) => v.active).toList();
   final groups = catalog.groupsFor(product);
-  final needsChoice = (!fromScan && variants.length > 1) || groups.isNotEmpty;
+  final vGroups = catalog.variantGroupsForItem(product.catalogItemId);
+  final needsChoice = (!fromScan && variants.length > 1) || groups.isNotEmpty || vGroups.isNotEmpty;
 
   var chosen = product;
   var modifiers = const <Modifier>[];
   var quantity = 1;
   String? note;
+  VariantGroup? selectedVGroup;
 
   if (needsChoice) {
     final initial = variants.contains(product) ? product : (variants.firstWhere((v) => v.available && !v.outOfStock, orElse: () => product));
-    final choice = await showProductOptions(context, variants: fromScan ? [product] : variants, initial: initial, groups: groups);
+    final choice = await showProductOptions(context, variants: fromScan ? [product] : variants, initial: initial, groups: groups, variantGroups: vGroups);
     if (choice == null || !context.mounted) return;
     chosen = choice.product;
     modifiers = choice.modifiers;
     quantity = choice.quantity;
     note = choice.note;
+    selectedVGroup = choice.variantGroup;
   }
 
   if (!chosen.available) {
     showMessage(context, '${chosen.displayName} is marked unavailable (Manage Availability).', error: true);
     return;
   }
-  final stockProblem = cart.stockProblem(chosen, quantity);
+  final neededUnits = selectedVGroup != null ? quantity * selectedVGroup.quantity : quantity;
+  final stockProblem = cart.stockProblem(chosen, neededUnits);
   if (stockProblem != null) {
     showMessage(context, stockProblem, error: true);
     return;
@@ -91,7 +95,7 @@ Future<void> addProductToCart(BuildContext context, WidgetRef ref, Product produ
     if (!context.mounted) return;
   }
 
-  final error = cart.add(chosen, quantity: quantity, modifiers: modifiers, note: note);
+  final error = cart.add(chosen, quantity: quantity, modifiers: modifiers, note: note, variantGroup: selectedVGroup);
   if (error != null && context.mounted) showMessage(context, error, error: true);
 }
 
@@ -175,15 +179,71 @@ Future<void> editProductStock(BuildContext context, WidgetRef ref, CartLine line
   }
 
   final live = ref.read(catalogProvider).products[line.product.variantId] ?? line.product;
-  final current = live.stock ?? 0;
-  final q = await promptQuantity(
-    context,
-    title: 'Stock on hand',
-    initial: current,
-    confirmLabel: 'Save stock',
-    message: 'Updates the product quantity in the catalogue (warehouse), not this sale’s basket quantity.',
-  );
-  if (q == null || !context.mounted) return;
+  final currentVariantUnits = live.stock ?? 0;
+  final isGroup = line.isGroup;
+  final groupUnitQty = line.groupUnitQuantity ?? 1;
+
+  final int targetVariantUnits;
+  if (isGroup) {
+    final currentPacks = currentVariantUnits ~/ groupUnitQty;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Update stock for ${line.groupName ?? "Group"}'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'packs'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              child: Text('By Packs ($groupUnitQty units each) — Current: $currentPacks packs',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'units'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              child: Text('By Single Variant Units — Current: $currentVariantUnits units',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+
+    if (choice == 'packs') {
+      final packs = await promptQuantity(
+        context,
+        title: 'Pack quantity on hand',
+        initial: currentPacks,
+        confirmLabel: 'Save stock',
+        message: 'Each pack contains $groupUnitQty units of ${line.product.displayName}. Total variant stock will become (packs × $groupUnitQty).',
+      );
+      if (packs == null || !context.mounted) return;
+      targetVariantUnits = packs * groupUnitQty;
+    } else {
+      final units = await promptQuantity(
+        context,
+        title: 'Variant units on hand',
+        initial: currentVariantUnits,
+        confirmLabel: 'Save stock',
+        message: 'Updates the total single variant units. Groups available will automatically be (units ÷ $groupUnitQty).',
+      );
+      if (units == null || !context.mounted) return;
+      targetVariantUnits = units;
+    }
+  } else {
+    final q = await promptQuantity(
+      context,
+      title: 'Stock on hand',
+      initial: currentVariantUnits,
+      confirmLabel: 'Save stock',
+      message: 'Updates the product quantity in the catalogue (warehouse), not this sale’s basket quantity.',
+    );
+    if (q == null || !context.mounted) return;
+    targetVariantUnits = q;
+  }
 
   showDialog<void>(
     context: context,
@@ -195,11 +255,16 @@ Future<void> editProductStock(BuildContext context, WidgetRef ref, CartLine line
   );
 
   try {
-    final updated = await ref.read(catalogProvider.notifier).setPermanentStock(line.product.variantId, q);
+    final updated = await ref.read(catalogProvider.notifier).setPermanentStock(line.product.variantId, targetVariantUnits);
     if (!context.mounted) return;
     Navigator.of(context, rootNavigator: true).pop(); // dismiss loader
     ref.read(cartProvider.notifier).applyCatalogProduct(updated, clearPriceOverride: false);
-    showMessage(context, 'Stock on hand saved as $q.');
+    if (isGroup) {
+      final availablePacks = targetVariantUnits ~/ groupUnitQty;
+      showMessage(context, 'Stock saved: $targetVariantUnits variant units ($availablePacks packs available).');
+    } else {
+      showMessage(context, 'Stock on hand saved as $targetVariantUnits.');
+    }
   } catch (e) {
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
@@ -379,14 +444,23 @@ Future<void> editLinePrice(BuildContext context, WidgetRef ref, CartLine line) a
     }
   }
 
+  final isGroup = line.isGroup;
+  final groupUnitQty = line.groupUnitQuantity ?? 1;
+
   final pence = await promptAmount(
     context,
-    title: scope == _PriceChangeScope.permanent ? 'New product price' : 'New unit price',
-    initialPence: line.priceOverridePence ?? line.product.effectivePricePence,
+    title: isGroup
+        ? (scope == _PriceChangeScope.permanent ? 'New group pack price' : 'New pack price for this sale')
+        : (scope == _PriceChangeScope.permanent ? 'New product price' : 'New unit price'),
+    initialPence: line.priceOverridePence ?? (isGroup ? line.unitPence : line.product.effectivePricePence),
     confirmLabel: scope == _PriceChangeScope.permanent ? 'Save permanently' : 'Set price',
-    message: scope == _PriceChangeScope.permanent
-        ? 'This updates the catalogue sell price for future sales too.'
-        : 'Applies to this sale only. The product grid price stays the same.',
+    message: isGroup
+        ? (scope == _PriceChangeScope.permanent
+            ? 'Updates the permanent pack price for ${line.groupName ?? "Group"} ($groupUnitQty units).'
+            : 'Applies to this pack on this sale only.')
+        : (scope == _PriceChangeScope.permanent
+            ? 'This updates the catalogue sell price for future sales too.'
+            : 'Applies to this sale only. The product grid price stays the same.'),
   );
   if (pence == null || !context.mounted) return;
 
@@ -397,10 +471,23 @@ Future<void> editLinePrice(BuildContext context, WidgetRef ref, CartLine line) a
   }
 
   try {
-    final updated = await ref.read(catalogProvider.notifier).setPermanentSellPrice(line.product.variantId, pence);
-    if (!context.mounted) return;
-    ctrl.applyCatalogProduct(updated);
-    showMessage(context, 'Product price saved as ${formatPence(updated.pricePence)}.');
+    if (isGroup && line.variantGroupId != null) {
+      final unitPriceDouble = double.parse((pence / 100.0 / groupUnitQty).toStringAsFixed(4));
+      final totalPriceDouble = double.parse((pence / 100.0).toStringAsFixed(2));
+      final updatedGroup = await ref.read(catalogProvider.notifier).updateVariantGroup(
+        line.variantGroupId!,
+        totalPrice: totalPriceDouble,
+        unitPrice: unitPriceDouble,
+      );
+      if (!context.mounted) return;
+      ctrl.updateLine(line.copyWith(priceOverridePence: pence));
+      showMessage(context, 'Group pack price saved as ${formatPence(updatedGroup.totalPricePence)}.');
+    } else {
+      final updated = await ref.read(catalogProvider.notifier).setPermanentSellPrice(line.product.variantId, pence);
+      if (!context.mounted) return;
+      ctrl.applyCatalogProduct(updated);
+      showMessage(context, 'Product price saved as ${formatPence(updated.pricePence)}.');
+    }
   } catch (e) {
     if (context.mounted) {
       showMessage(context, 'Could not save permanent price: ${errorMessage(e)}. Cart and catalogue were left unchanged.', error: true);

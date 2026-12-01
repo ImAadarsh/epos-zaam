@@ -11,6 +11,7 @@ import '../../core/widgets/dialogs.dart';
 import '../../data/models/shift.dart';
 import '../../data/repositories/bootstrap_repository.dart';
 import '../../data/repositories/shift_repository.dart';
+import 'payment_split.dart';
 
 /// X-read (mid-shift) or Z-read (end of day) report.
 ///
@@ -223,6 +224,8 @@ class _ShiftReportScreenState extends ConsumerState<ShiftReportScreen> {
                     if (r.tipsPence > 0) row('Tips', formatPence(r.tipsPence)),
                     row('Average sale', formatPence(r.averageSalePence)),
                   ]),
+                  const SizedBox(height: 10),
+                  Card(child: Padding(padding: const EdgeInsets.all(14), child: PaymentSplitStrip(split: r.split))),
                   const SizedBox(height: 10),
                   section('Payments', [
                     if (r.payments.isEmpty) row('No payments', ''),

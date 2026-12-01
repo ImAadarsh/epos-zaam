@@ -42,7 +42,7 @@ class CartController extends Notifier<Cart> {
 
   int quantityInCart(String variantId, {String? exceptLineId}) => state.lines
       .where((l) => l.product.variantId == variantId && l.id != exceptLineId)
-      .fold(0, (s, l) => s + l.quantity);
+      .fold(0, (s, l) => s + l.totalVariantUnits);
 
   /// Null when [extra] more units of [product] fit within stock, otherwise the reason.
   String? stockProblem(Product product, int extra, {String? exceptLineId}) {
@@ -60,20 +60,35 @@ class CartController extends Notifier<Cart> {
         : 'Only $stock of ${product.displayName} in stock (up to $stock in total).';
   }
 
-  /// Adds a product; plain lines of the same variant merge into one.
+  /// Adds a product (or bulk VariantGroup); plain lines of the same variant/group merge into one.
   /// Returns an error message instead of adding when stock would be exceeded.
-  String? add(Product product, {int quantity = 1, List<Modifier> modifiers = const [], String? note}) {
-    final problem = stockProblem(product, quantity);
+  String? add(Product product, {int quantity = 1, List<Modifier> modifiers = const [], String? note, VariantGroup? variantGroup}) {
+    final extraUnits = variantGroup != null ? quantity * variantGroup.quantity : quantity;
+    final problem = stockProblem(product, extraUnits);
     if (problem != null) return problem;
     final lines = [...state.lines];
     final plain = modifiers.isEmpty && (note == null || note.isEmpty);
-    final idx = plain ? lines.indexWhere((l) => l.product.variantId == product.variantId && l.isPlain) : -1;
+    final idx = plain
+        ? lines.indexWhere(
+            (l) => l.product.variantId == product.variantId && l.variantGroupId == variantGroup?.id && l.isPlain,
+          )
+        : -1;
     if (idx >= 0) {
       lines[idx] = lines[idx].copyWith(quantity: lines[idx].quantity + quantity);
       final moved = lines.removeAt(idx);
       lines.add(moved);
     } else {
-      lines.add(CartLine(id: newId(), product: product, quantity: quantity, modifiers: modifiers, note: note));
+      lines.add(CartLine(
+        id: newId(),
+        product: product,
+        quantity: quantity,
+        modifiers: modifiers,
+        priceOverridePence: variantGroup?.totalPricePence,
+        note: note,
+        variantGroupId: variantGroup?.id,
+        groupUnitQuantity: variantGroup?.quantity,
+        groupName: variantGroup?.name,
+      ));
     }
     _set(state.copyWith(lines: lines, startedAt: state.startedAt ?? DateTime.now()));
     return null;
@@ -100,7 +115,8 @@ class CartController extends Notifier<Cart> {
     final line = state.lines.where((l) => l.id == lineId).firstOrNull;
     if (line == null) return null;
     if (quantity > line.quantity) {
-      final problem = stockProblem(line.product, quantity, exceptLineId: lineId);
+      final neededUnits = quantity * (line.groupUnitQuantity ?? 1);
+      final problem = stockProblem(line.product, neededUnits, exceptLineId: lineId);
       if (problem != null) return problem;
     }
     _set(state.copyWith(lines: [for (final l in state.lines) l.id == lineId ? l.copyWith(quantity: quantity) : l]));

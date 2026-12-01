@@ -38,6 +38,9 @@ class CartLine {
     this.priceOverridePence,
     this.discount,
     this.note,
+    this.variantGroupId,
+    this.groupUnitQuantity,
+    this.groupName,
   });
 
   final String id;
@@ -47,6 +50,12 @@ class CartLine {
   final int? priceOverridePence;
   final Discount? discount;
   final String? note;
+  final String? variantGroupId;
+  final int? groupUnitQuantity;
+  final String? groupName;
+
+  bool get isGroup => variantGroupId != null && groupUnitQuantity != null && groupUnitQuantity! > 0;
+  int get totalVariantUnits => isGroup ? quantity * groupUnitQuantity! : quantity;
 
   /// Unit price for the current line qty (volume breaks apply unless overridden).
   int get unitPence =>
@@ -56,8 +65,8 @@ class CartLine {
 
   int get itemDiscountPence => discount?.amountOn(grossPence) ?? 0;
 
-  /// Lines merge when the same variant is added with no customisation.
-  bool get isPlain => modifiers.isEmpty && priceOverridePence == null && discount == null && (note == null || note!.isEmpty);
+  /// Lines merge when the same variant (and group, if any) is added with no customisation.
+  bool get isPlain => modifiers.isEmpty && (priceOverridePence == null || isGroup) && discount == null && (note == null || note!.isEmpty);
 
   CartLine copyWith({
     Product? product,
@@ -68,6 +77,9 @@ class CartLine {
     Discount? discount,
     bool clearDiscount = false,
     String? note,
+    String? variantGroupId,
+    int? groupUnitQuantity,
+    String? groupName,
   }) =>
       CartLine(
         id: id,
@@ -77,6 +89,9 @@ class CartLine {
         priceOverridePence: clearPriceOverride ? null : (priceOverridePence ?? this.priceOverridePence),
         discount: clearDiscount ? null : (discount ?? this.discount),
         note: note ?? this.note,
+        variantGroupId: variantGroupId ?? this.variantGroupId,
+        groupUnitQuantity: groupUnitQuantity ?? this.groupUnitQuantity,
+        groupName: groupName ?? this.groupName,
       );
 
   Map<String, dynamic> toJson() => {
@@ -87,6 +102,9 @@ class CartLine {
         'priceOverridePence': priceOverridePence,
         'discount': discount?.toJson(),
         'note': note,
+        'variantGroupId': variantGroupId,
+        'groupUnitQuantity': groupUnitQuantity,
+        'groupName': groupName,
       };
 
   factory CartLine.fromJson(Map<String, dynamic> j) => CartLine(
@@ -97,6 +115,9 @@ class CartLine {
         priceOverridePence: (j['priceOverridePence'] as num?)?.toInt(),
         discount: j['discount'] is Map ? Discount.fromJson(Map<String, dynamic>.from(j['discount'] as Map)) : null,
         note: j['note'] as String?,
+        variantGroupId: j['variantGroupId'] as String?,
+        groupUnitQuantity: (j['groupUnitQuantity'] as num?)?.toInt(),
+        groupName: j['groupName'] as String?,
       );
 }
 

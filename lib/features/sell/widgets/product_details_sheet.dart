@@ -28,6 +28,13 @@ class _ProductDetailsSheet extends ConsumerWidget {
       return const SafeArea(child: SizedBox(height: 120, child: Center(child: Text('Product not found'))));
     }
 
+    // All variants for this product's catalogue item
+    final variants = catalog.variantsOf(product.catalogItemId).where((v) => v.active).toList()
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+
+    // Bulk groups for this specific variant
+    final vGroups = catalog.variantGroupsFor(variantId);
+
     Widget row(String label, String value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
@@ -87,6 +94,85 @@ class _ProductDetailsSheet extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(product.description!.trim()),
               ],
+
+              // ── Variants ──────────────────────────────────────────────
+              if (variants.length > 1) ...[
+                const SizedBox(height: 16),
+                Text('Variants (${variants.length})', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                ...variants.map((v) {
+                  final isThis = v.variantId == variantId;
+                  final stockText = v.stock == null ? '' : ' · ${v.stock} in stock';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        if (isThis) const Icon(Icons.arrow_right, size: 18),
+                        if (!isThis) const SizedBox(width: 18),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            v.variantLabel ?? v.sku,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: isThis ? FontWeight.w600 : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${formatPence(v.effectivePricePence)}$stockText',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: v.outOfStock ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+
+              // ── Bulk Groups ───────────────────────────────────────────
+              if (vGroups.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('Bulk Groups (${vGroups.length})', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                ...vGroups.map((g) {
+                  final available = product.stock != null ? ' · ${g.availableGroupsForStock(product.stock)} avail' : '';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(g.name, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+                                Text(
+                                  '${g.quantity} units · ${g.groupSku ?? "—"}$available',
+                                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(formatPence(g.totalPricePence), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                              Text('${formatPence(g.unitPricePence)}/ea', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+
               const SizedBox(height: 16),
               FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
             ],
