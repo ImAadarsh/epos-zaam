@@ -209,6 +209,13 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   List<_DraftVariant> _variants = [];
   final List<_DraftGroup> _groups = [];
   final List<_PendingImage> _pendingImages = [];
+  List<Map<String, dynamic>> _channelTargets = [];
+  final Map<String, TextEditingController> _channelOverrideCtrls = {};
+
+  TextEditingController _ctrlForChannel(String variantKey, String channelKey) {
+    final key = '$variantKey::$channelKey';
+    return _channelOverrideCtrls.putIfAbsent(key, () => TextEditingController());
+  }
 
   Map<String, List<({String id, String name})>> _classifications = const {
     'category': [],
@@ -259,6 +266,14 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
       _currency = 'GBP';
       _defaultsReady = true;
     });
+    try {
+      final targets = await ref.read(catalogProvider.notifier).getChannelPricingTargets();
+      if (mounted) {
+        setState(() => _channelTargets = targets);
+      }
+    } catch (_) {
+      // non-blocking
+    }
     try {
       final cls = await ref.read(catalogProvider.notifier).listClassifications();
       if (mounted) {
@@ -736,6 +751,39 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
             await api.postMultipart('/api/pos/media', data: formData);
           } catch (_) {
             // Non-blocking for product creation
+          }
+        }
+      }
+
+      // Save multichannel price overrides if entered
+      if (_channelTargets.isNotEmpty) {
+        final overrideEntries = <Map<String, dynamic>>[];
+        for (var idx = 0; idx < _variants.length; idx++) {
+          final v = _variants[idx];
+          final draftSku = v.skuCtrl.text.trim();
+          final matched = createdVariants.firstWhereOrNull((cv) => '${cv['variantSku']}' == draftSku) ??
+              (idx < createdVariants.length ? createdVariants[idx] : null);
+          if (matched == null) continue;
+          for (final t in _channelTargets) {
+            final chKey = '${t['channelKey']}';
+            final raw = _channelOverrideCtrls['${v.key}::$chKey']?.text.trim() ?? '';
+            if (raw.isEmpty) continue;
+            final val = double.tryParse(raw);
+            if (val != null) {
+              overrideEntries.add({
+                'targetType': 'variant',
+                'targetId': '${matched['id']}',
+                'channelKey': chKey,
+                'overridePrice': val,
+              });
+            }
+          }
+        }
+        if (overrideEntries.isNotEmpty) {
+          try {
+            await ref.read(catalogProvider.notifier).saveItemChannelPricing(newItemId, overrideEntries);
+          } catch (_) {
+            // Non-blocking
           }
         }
       }
@@ -1719,6 +1767,61 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
             ],
           ),
         ),
+        if (_channelTargets.isNotEmpty)
+          _sectionCard(
+            context,
+            title: 'Multichannel Pricing (Channel Overrides)',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Precedence: Channel Override → Channel Rule → Base Price. Leave blank to inherit the channel rule or base price.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                for (var idx = 0; idx < _variants.length; idx++) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: theme.colorScheme.outlineVariant),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_variants[idx].name.trim().isNotEmpty ? _variants[idx].name.trim() : (_variants[idx].skuCtrl.text.trim().isNotEmpty ? _variants[idx].skuCtrl.text.trim() : "Variant ${idx + 1}")} (Base: ${_variants[idx].priceCtrl.text.trim().isNotEmpty ? _variants[idx].priceCtrl.text.trim() : "0.00"})',
+                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            for (final t in _channelTargets)
+                              SizedBox(
+                                width: 170,
+                                child: TextField(
+                                  controller: _ctrlForChannel(_variants[idx].key, '${t['channelKey']}'),
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  inputFormatters: [_twoDecimalFormatter],
+                                  decoration: InputDecoration(
+                                    labelText: '${t['label']}',
+                                    hintText: 'Rule / Base',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
       ],
     );
 

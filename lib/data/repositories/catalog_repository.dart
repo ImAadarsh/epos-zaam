@@ -1090,6 +1090,21 @@ class CatalogController extends Notifier<CatalogState> {
     await _db.replaceAll(LocalDb.variantGroups, {for (final x in next) x.id: x.toJson()});
   }
 
+  Future<List<Map<String, dynamic>>> getChannelPricingTargets() async {
+    final res = await ref.read(apiClientProvider).get('/api/pos/channel-pricing/targets');
+    final list = (res is Map ? res['data'] : res) as List? ?? const [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<void> saveItemChannelPricing(
+    String catalogItemId,
+    List<Map<String, dynamic>> entries,
+  ) async {
+    await ref.read(apiClientProvider).put('/api/pos/items/$catalogItemId/channel-pricing', data: {
+      'entries': entries,
+    });
+  }
+
   Future<void> clear() async {
     state = const CatalogState(loaded: true);
     await _db.replaceAll(LocalDb.products, {});
