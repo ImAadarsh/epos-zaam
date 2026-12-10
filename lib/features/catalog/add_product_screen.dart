@@ -269,7 +269,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     try {
       final targets = await ref.read(catalogProvider.notifier).getChannelPricingTargets();
       if (mounted) {
-        setState(() => _channelTargets = targets);
+        setState(() => _channelTargets = targets.where((t) => '${t['channelKey']}' == 'epos').toList());
       }
     } catch (_) {
       // non-blocking
@@ -1770,12 +1770,12 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
         if (_channelTargets.isNotEmpty)
           _sectionCard(
             context,
-            title: 'Multichannel Pricing (Channel Overrides)',
+            title: 'POS Price Override (Optional)',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Precedence: Channel Override → Channel Rule → Base Price. Leave blank to inherit the channel rule or base price.',
+                  'Leave blank to use the base selling price above. Only applies to EPOS.',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
@@ -1787,33 +1787,27 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
                       border: Border.all(color: theme.colorScheme.outlineVariant),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: [
-                        Text(
-                          '${_variants[idx].name.trim().isNotEmpty ? _variants[idx].name.trim() : (_variants[idx].skuCtrl.text.trim().isNotEmpty ? _variants[idx].skuCtrl.text.trim() : "Variant ${idx + 1}")} (Base: ${_variants[idx].priceCtrl.text.trim().isNotEmpty ? _variants[idx].priceCtrl.text.trim() : "0.00"})',
-                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                        Expanded(
+                          child: Text(
+                            '${_variants[idx].name.trim().isNotEmpty ? _variants[idx].name.trim() : (_variants[idx].skuCtrl.text.trim().isNotEmpty ? _variants[idx].skuCtrl.text.trim() : "Variant ${idx + 1}")} (Base: ${_variants[idx].priceCtrl.text.trim().isNotEmpty ? _variants[idx].priceCtrl.text.trim() : "0.00"})',
+                            style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            for (final t in _channelTargets)
-                              SizedBox(
-                                width: 170,
-                                child: TextField(
-                                  controller: _ctrlForChannel(_variants[idx].key, '${t['channelKey']}'),
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  inputFormatters: [_twoDecimalFormatter],
-                                  decoration: InputDecoration(
-                                    labelText: '${t['label']}',
-                                    hintText: 'Rule / Base',
-                                    isDense: true,
-                                  ),
-                                ),
-                              ),
-                          ],
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 160,
+                          child: TextField(
+                            controller: _ctrlForChannel(_variants[idx].key, 'epos'),
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [_twoDecimalFormatter],
+                            decoration: const InputDecoration(
+                              labelText: 'POS Price',
+                              hintText: 'Base price',
+                              isDense: true,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1825,41 +1819,39 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
       ],
     );
 
+    final defaultWhName = boot.warehouses.firstWhereOrNull((w) => w.id == _warehouseId)?.name ?? 'Register Default';
+    final defaultTaxName = boot.taxCodes.firstWhereOrNull((t) => t.id == _taxCodeId)?.name ?? 'Default Tax';
+
     final sideColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Status
-        _sectionCard(
-          context,
-          title: 'Status',
-          child: DropdownButtonFormField<String>(
-            value: _status,
-            decoration: const InputDecoration(labelText: 'Product status'),
-            items: const [
-              DropdownMenuItem(value: 'active', child: Text('Active')),
-              DropdownMenuItem(value: 'inactive', child: Text('Inactive')),
-              DropdownMenuItem(value: 'discontinued', child: Text('Discontinued')),
-            ],
-            onChanged: (v) => setState(() => _status = v ?? 'active'),
+        Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: theme.colorScheme.outlineVariant),
           ),
-        ),
-
-        // 2. Publishing info (matches ERP sidecard)
-        _sectionCard(
-          context,
-          title: 'Publishing',
-          child: Text(
-            'ERP catalogue is always the source of truth. Map this product to sales channels (Shopify, WooCommerce, B2B) from Channel mappings. POS availability follows warehouse stock.',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ),
-
-        // 3. Product organization
-        _sectionCard(
-          context,
-          title: 'Product organization',
-          child: Column(
+          child: ExpansionTile(
+            initiallyExpanded: false,
+            title: Text('Register Defaults & Settings', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              '$defaultWhName · $_currency · $defaultTaxName · $_status',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             children: [
+              DropdownButtonFormField<String>(
+                value: _status,
+                decoration: const InputDecoration(labelText: 'Product status'),
+                items: const [
+                  DropdownMenuItem(value: 'active', child: Text('Active')),
+                  DropdownMenuItem(value: 'inactive', child: Text('Inactive')),
+                  DropdownMenuItem(value: 'discontinued', child: Text('Discontinued')),
+                ],
+                onChanged: (v) => setState(() => _status = v ?? 'active'),
+              ),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 value: _brandId,
                 decoration: const InputDecoration(labelText: 'Type / Brand'),
@@ -1870,16 +1862,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
                 ],
                 onChanged: (v) => setState(() => _brandId = v),
               ),
-            ],
-          ),
-        ),
-
-        // 4. Tax & currency
-        _sectionCard(
-          context,
-          title: 'Tax & currency',
-          child: Column(
-            children: [
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: _currency,
                 decoration: const InputDecoration(labelText: 'Currency'),
